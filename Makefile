@@ -35,7 +35,7 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 CFLAGS ?= -O2 -Wall -Wextra
 LDFLAGS ?=
 
-LDLIBS := -ldl -lasound
+LDLIBS := -ldl -lasound -lpulse-simple -lpulse
 
 ifeq ($(CP0_WITH_EGL_FBDEV),1)
 LDLIBS += -lEGL -lGLESv2

@@ -68,14 +68,33 @@ void reset_app_config_defaults(AppConfig &config)
     }
 }
 
+namespace {
+// One row per DefaultViewMode, in enum (and menu) order.
+struct ViewModeInfo {
+    DefaultViewMode mode;
+    const char *config_value;
+    const char *label;
+};
+constexpr ViewModeInfo kViewModes[] = {
+    {DefaultViewMode::Fullscreen, "fullscreen", "Fullscreen"},
+    {DefaultViewMode::Aspect4x3, "4:3", "4:3"},
+    {DefaultViewMode::Aspect4x3SS, "4:3ss", "4:3 SS"},
+    {DefaultViewMode::Aspect3x2, "3:2", "3:2"},
+    {DefaultViewMode::Aspect3x2SS, "3:2ss", "3:2 SS"},
+    {DefaultViewMode::Original, "original", "Original"},
+};
+constexpr int kViewModeCount = static_cast<int>(sizeof(kViewModes) / sizeof(kViewModes[0]));
+
+const ViewModeInfo &view_mode_info(DefaultViewMode mode)
+{
+    const int i = static_cast<int>(mode);
+    return (i >= 0 && i < kViewModeCount) ? kViewModes[i] : kViewModes[0];
+}
+} // namespace
+
 const char *view_mode_config_value(DefaultViewMode mode)
 {
-    switch (mode) {
-    case DefaultViewMode::Aspect4x3: return "4:3";
-    case DefaultViewMode::Aspect4x3SS: return "4:3ss";
-    case DefaultViewMode::Fullscreen: break;
-    }
-    return "fullscreen";
+    return view_mode_info(mode).config_value;
 }
 
 DefaultViewMode parse_view_mode(const std::string &value)
@@ -85,30 +104,29 @@ DefaultViewMode parse_view_mode(const std::string &value)
         if (c == ' ' || c == '_' || c == '-' || c == '\r') continue;
         v.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     }
-    if (v == "4:3ss" || v == "4x3ss" || v == "43ss" || v == "supersample") {
-        return DefaultViewMode::Aspect4x3SS;
+    for (char &c : v) {
+        if (c == 'x') c = ':'; // accept 4x3 / 3x2 spellings
     }
-    if (v == "4:3" || v == "4x3" || v == "43" || v.find("aspect") != std::string::npos) {
-        return DefaultViewMode::Aspect4x3;
+    for (const ViewModeInfo &info : kViewModes) {
+        if (v == info.config_value) return info.mode;
     }
+    if (v == "43ss" || v == "supersample") return DefaultViewMode::Aspect4x3SS;
+    if (v == "43" || v.find("aspect") != std::string::npos) return DefaultViewMode::Aspect4x3;
+    if (v == "32ss") return DefaultViewMode::Aspect3x2SS;
+    if (v == "32") return DefaultViewMode::Aspect3x2;
+    if (v == "1:1" || v == "native" || v == "pixelperfect") return DefaultViewMode::Original;
     return DefaultViewMode::Fullscreen;
 }
 
 const char *view_mode_label(DefaultViewMode mode)
 {
-    switch (mode) {
-    case DefaultViewMode::Aspect4x3: return "4:3";
-    case DefaultViewMode::Aspect4x3SS: return "4:3 SS";
-    case DefaultViewMode::Fullscreen: break;
-    }
-    return "Fullscreen";
+    return view_mode_info(mode).label;
 }
 
 DefaultViewMode cycle_view_mode(DefaultViewMode mode, int direction)
 {
-    constexpr int kCount = 3;
     int i = static_cast<int>(mode) + (direction < 0 ? -1 : 1);
-    i = (i + kCount) % kCount;
+    i = (i + kViewModeCount) % kViewModeCount;
     return static_cast<DefaultViewMode>(i);
 }
 

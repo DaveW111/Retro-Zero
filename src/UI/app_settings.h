@@ -23,6 +23,9 @@ enum class DefaultViewMode {
     Fullscreen,
     Aspect4x3,
     Aspect4x3SS, // 4:3, supersampled (area-averaged) instead of pixel-skipping
+    Aspect3x2,
+    Aspect3x2SS, // 3:2, supersampled
+    Original,    // 1:1 pixels, centered; cropped if larger than the panel
 };
 
 // Persistent launcher settings mirrored to env vars before starting a core.

@@ -214,17 +214,16 @@ int run_retro_runtime(int argc, char **argv)
         }
 
         if (const char *default_view_mode = std::getenv("CP0_DEFAULT_VIEW_MODE")) {
+            FbdevVideo::ViewMode mode = FbdevVideo::ViewMode::Fullscreen;
             switch (parse_view_mode(default_view_mode)) {
-            case DefaultViewMode::Aspect4x3:
-                frontend.video.set_view_mode(FbdevVideo::ViewMode::Aspect4x3);
-                break;
-            case DefaultViewMode::Aspect4x3SS:
-                frontend.video.set_view_mode(FbdevVideo::ViewMode::Aspect4x3SS);
-                break;
-            case DefaultViewMode::Fullscreen:
-                frontend.video.set_view_mode(FbdevVideo::ViewMode::Fullscreen);
-                break;
+            case DefaultViewMode::Fullscreen: mode = FbdevVideo::ViewMode::Fullscreen; break;
+            case DefaultViewMode::Aspect4x3: mode = FbdevVideo::ViewMode::Aspect4x3; break;
+            case DefaultViewMode::Aspect4x3SS: mode = FbdevVideo::ViewMode::Aspect4x3SS; break;
+            case DefaultViewMode::Aspect3x2: mode = FbdevVideo::ViewMode::Aspect3x2; break;
+            case DefaultViewMode::Aspect3x2SS: mode = FbdevVideo::ViewMode::Aspect3x2SS; break;
+            case DefaultViewMode::Original: mode = FbdevVideo::ViewMode::Original; break;
             }
+            frontend.video.set_view_mode(mode);
         }
 
         std::cout << "runtime: initializing game input\n";

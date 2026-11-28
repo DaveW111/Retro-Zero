@@ -138,49 +138,87 @@ void FbdevVideo::wait_for_vsync()
 #endif
 }
 
-void FbdevVideo::compute_destination(unsigned &dst_x, unsigned &dst_y,
-                                     unsigned &dst_w, unsigned &dst_h)
+FbdevVideo::Placement FbdevVideo::compute_destination(unsigned src_w, unsigned src_h)
 {
-    dst_x = 0;
-    dst_y = 0;
-    dst_w = width_;
-    dst_h = height_;
+    Placement p {0, 0, width_, height_, 0, 0, src_w, src_h};
 
-    if (aspect_4x3_enabled()) {
-        dst_h = height_;
-        dst_w = std::min(width_, (height_ * 4u) / 3u);
-        dst_x = (width_ - dst_w) / 2u;
-        dst_y = 0;
-
-        if (clear_bars_next_frame_) {
-            std::memset(fb_, 0, fb_size_);
-            clear_bars_next_frame_ = false;
+    auto fit_box = [&](unsigned num, unsigned den) {
+        // Largest num:den box that fits the panel, centered.
+        p.dst_h = height_;
+        p.dst_w = (height_ * num) / den;
+        if (p.dst_w > width_) {
+            p.dst_w = width_;
+            p.dst_h = std::min(height_, (width_ * den) / num);
         }
-    } else {
-        clear_bars_next_frame_ = true;
+        p.dst_x = (width_ - p.dst_w) / 2u;
+        p.dst_y = (height_ - p.dst_h) / 2u;
+    };
+
+    switch (view_mode_) {
+    case ViewMode::Fullscreen:
+        break;
+    case ViewMode::Aspect4x3:
+    case ViewMode::Aspect4x3SS:
+        fit_box(4u, 3u);
+        break;
+    case ViewMode::Aspect3x2:
+    case ViewMode::Aspect3x2SS:
+        fit_box(3u, 2u);
+        break;
+    case ViewMode::Original:
+        // 1:1 pixels. Smaller frames are centered with borders; larger
+        // frames show their centered region (cropped equally on each side).
+        p.dst_w = std::min(src_w, width_);
+        p.dst_h = std::min(src_h, height_);
+        p.dst_x = (width_ - p.dst_w) / 2u;
+        p.dst_y = (height_ - p.dst_h) / 2u;
+        p.src_w = p.dst_w;
+        p.src_h = p.dst_h;
+        p.src_x = (src_w - p.dst_w) / 2u;
+        p.src_y = (src_h - p.dst_h) / 2u;
+        break;
     }
+
+    const bool covers_panel = p.dst_x == 0 && p.dst_y == 0 &&
+                              p.dst_w == width_ && p.dst_h == height_;
+    if (covers_panel) {
+        clear_bars_next_frame_ = true;
+    } else if (clear_bars_next_frame_ ||
+               p.dst_x != last_dst_x_ || p.dst_y != last_dst_y_ ||
+               p.dst_w != last_dst_w_ || p.dst_h != last_dst_h_) {
+        // New or resized picture area (e.g. a core switching resolution in
+        // Original mode): wipe old pixels out of the borders once.
+        std::memset(fb_, 0, fb_size_);
+        clear_bars_next_frame_ = false;
+    }
+    last_dst_x_ = p.dst_x;
+    last_dst_y_ = p.dst_y;
+    last_dst_w_ = p.dst_w;
+    last_dst_h_ = p.dst_h;
+    return p;
 }
 
-void FbdevVideo::update_scale_luts(unsigned src_w, unsigned src_h,
-                                   unsigned dst_w, unsigned dst_h)
+// Maps each destination column/row to a source column/row inside the
+// placement's source rectangle. In Original mode that rectangle is the same
+// size as the destination, so the mapping is an exact 1:1 offset copy.
+void FbdevVideo::update_scale_luts(const Placement &p)
 {
-    if (src_w == lut_src_w_ && src_h == lut_src_h_ &&
-        dst_w == lut_dst_w_ && dst_h == lut_dst_h_) {
+    const Placement &c = lut_placement_;
+    if (p.src_x == c.src_x && p.src_y == c.src_y && p.src_w == c.src_w && p.src_h == c.src_h &&
+        p.dst_w == c.dst_w && p.dst_h == c.dst_h && x_lut_.size() == p.dst_w &&
+        y_lut_.size() == p.dst_h) {
         return;
     }
 
-    x_lut_.resize(dst_w);
-    y_lut_.resize(dst_h);
-    for (unsigned x = 0; x < dst_w; ++x) {
-        x_lut_[x] = static_cast<unsigned>((static_cast<uint64_t>(x) * src_w) / dst_w);
+    x_lut_.resize(p.dst_w);
+    y_lut_.resize(p.dst_h);
+    for (unsigned x = 0; x < p.dst_w; ++x) {
+        x_lut_[x] = p.src_x + static_cast<unsigned>((static_cast<uint64_t>(x) * p.src_w) / p.dst_w);
     }
-    for (unsigned y = 0; y < dst_h; ++y) {
-        y_lut_[y] = static_cast<unsigned>((static_cast<uint64_t>(y) * src_h) / dst_h);
+    for (unsigned y = 0; y < p.dst_h; ++y) {
+        y_lut_[y] = p.src_y + static_cast<unsigned>((static_cast<uint64_t>(y) * p.src_h) / p.dst_h);
     }
-    lut_src_w_ = src_w;
-    lut_src_h_ = src_h;
-    lut_dst_w_ = dst_w;
-    lut_dst_h_ = dst_h;
+    lut_placement_ = p;
 }
 
 // Converts and displays one software-rendered Libretro frame.
@@ -192,57 +230,52 @@ void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t
 
     wait_for_vsync();
 
-    unsigned dst_x = 0;
-    unsigned dst_y = 0;
-    unsigned dst_w = width_;
-    unsigned dst_h = height_;
-    compute_destination(dst_x, dst_y, dst_w, dst_h);
+    const Placement p = compute_destination(src_w, src_h);
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
 
+    // Unscaled RGB565 (Original mode, or a frame that already fits): row copies.
     if (core_format_ == RETRO_PIXEL_FORMAT_RGB565 &&
-        src_w == dst_w && src_h == dst_h && pitch >= dst_w * 2u) {
-        for (unsigned y = 0; y < dst_h; ++y) {
-            const uint8_t *src_row = static_cast<const uint8_t *>(data) + y * pitch;
-            uint8_t *dst_row = fb_ + (y + dst_y) * line_length_ + dst_x * 2u;
-            std::memcpy(dst_row, src_row, dst_w * 2u);
+        p.src_w == p.dst_w && p.src_h == p.dst_h) {
+        for (unsigned y = 0; y < p.dst_h; ++y) {
+            const uint8_t *src_row = bytes + (p.src_y + y) * pitch + p.src_x * 2u;
+            uint8_t *dst_row = fb_ + (y + p.dst_y) * line_length_ + p.dst_x * 2u;
+            std::memcpy(dst_row, src_row, p.dst_w * 2u);
         }
         return;
     }
 
-    if (view_mode_ == ViewMode::Aspect4x3SS) {
+    if (supersampled()) {
         SupersampleScaler::SrcFormat format = SupersampleScaler::SrcFormat::RGB1555;
         if (core_format_ == RETRO_PIXEL_FORMAT_RGB565) {
             format = SupersampleScaler::SrcFormat::RGB565;
         } else if (core_format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
             format = SupersampleScaler::SrcFormat::XRGB8888;
         }
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + dst_y * line_length_) + dst_x;
+        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + p.dst_y * line_length_) + p.dst_x;
         supersampler_.scale(data, src_w, src_h, pitch, format, false,
-                            dst, dst_w, dst_h, line_length_);
+                            dst, p.dst_w, p.dst_h, line_length_);
         return;
     }
 
-    update_scale_luts(src_w, src_h, dst_w, dst_h);
+    update_scale_luts(p);
 
-    for (unsigned y = 0; y < dst_h; ++y) {
-        unsigned sy = y_lut_[y];
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + (y + dst_y) * line_length_) + dst_x;
+    for (unsigned y = 0; y < p.dst_h; ++y) {
+        const uint8_t *row = bytes + y_lut_[y] * pitch;
+        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + (y + p.dst_y) * line_length_) + p.dst_x;
 
         if (core_format_ == RETRO_PIXEL_FORMAT_RGB565) {
-            const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
             const uint16_t *src = reinterpret_cast<const uint16_t *>(row);
-            for (unsigned x = 0; x < dst_w; ++x) {
+            for (unsigned x = 0; x < p.dst_w; ++x) {
                 dst[x] = src[x_lut_[x]];
             }
         } else if (core_format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
-            const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
             const uint32_t *src = reinterpret_cast<const uint32_t *>(row);
-            for (unsigned x = 0; x < dst_w; ++x) {
+            for (unsigned x = 0; x < p.dst_w; ++x) {
                 dst[x] = xrgb8888_to_rgb565(src[x_lut_[x]]);
             }
         } else if (core_format_ == RETRO_PIXEL_FORMAT_0RGB1555) {
-            const uint8_t *row = static_cast<const uint8_t *>(data) + sy * pitch;
             const uint16_t *src = reinterpret_cast<const uint16_t *>(row);
-            for (unsigned x = 0; x < dst_w; ++x) {
+            for (unsigned x = 0; x < p.dst_w; ++x) {
                 dst[x] = rgb1555_to_rgb565(src[x_lut_[x]]);
             }
         }
@@ -259,37 +292,33 @@ void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned sr
 
     wait_for_vsync();
 
-    unsigned dst_x = 0;
-    unsigned dst_y = 0;
-    unsigned dst_w = width_;
-    unsigned dst_h = height_;
-    compute_destination(dst_x, dst_y, dst_w, dst_h);
+    const Placement p = compute_destination(src_w, src_h);
 
-    if (!bottom_up && src_w == dst_w && src_h == dst_h && pitch_pixels >= dst_w) {
-        for (unsigned y = 0; y < dst_h; ++y) {
-            const uint16_t *src_row = data + y * pitch_pixels;
-            uint8_t *dst_row = fb_ + (y + dst_y) * line_length_ + dst_x * 2u;
-            std::memcpy(dst_row, src_row, dst_w * 2u);
+    if (!bottom_up && p.src_w == p.dst_w && p.src_h == p.dst_h) {
+        for (unsigned y = 0; y < p.dst_h; ++y) {
+            const uint16_t *src_row = data + (p.src_y + y) * pitch_pixels + p.src_x;
+            uint8_t *dst_row = fb_ + (y + p.dst_y) * line_length_ + p.dst_x * 2u;
+            std::memcpy(dst_row, src_row, p.dst_w * 2u);
         }
         return;
     }
 
-    if (view_mode_ == ViewMode::Aspect4x3SS) {
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + dst_y * line_length_) + dst_x;
+    if (supersampled()) {
+        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + p.dst_y * line_length_) + p.dst_x;
         supersampler_.scale(data, src_w, src_h, pitch_pixels * 2u,
                             SupersampleScaler::SrcFormat::RGB565, bottom_up,
-                            dst, dst_w, dst_h, line_length_);
+                            dst, p.dst_w, p.dst_h, line_length_);
         return;
     }
 
-    update_scale_luts(src_w, src_h, dst_w, dst_h);
+    update_scale_luts(p);
 
-    for (unsigned y = 0; y < dst_h; ++y) {
+    for (unsigned y = 0; y < p.dst_h; ++y) {
         unsigned sy = y_lut_[y];
         if (bottom_up) sy = src_h - 1u - sy;
         const uint16_t *src = data + sy * pitch_pixels;
-        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + (y + dst_y) * line_length_) + dst_x;
-        for (unsigned x = 0; x < dst_w; ++x) {
+        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + (y + p.dst_y) * line_length_) + p.dst_x;
+        for (unsigned x = 0; x < p.dst_w; ++x) {
             dst[x] = src[x_lut_[x]];
         }
     }
@@ -354,23 +383,30 @@ void FbdevVideo::render_test_pattern(const char *label)
               << " checksum=0x" << std::hex << checksum << std::dec << "\n";
 }
 
+const char *FbdevVideo::view_mode_name(ViewMode mode)
+{
+    switch (mode) {
+    case ViewMode::Fullscreen: return "fullscreen";
+    case ViewMode::Aspect4x3: return "4:3";
+    case ViewMode::Aspect4x3SS: return "4:3 SS (supersampled)";
+    case ViewMode::Aspect3x2: return "3:2";
+    case ViewMode::Aspect3x2SS: return "3:2 SS (supersampled)";
+    case ViewMode::Original: return "original (1:1 pixels)";
+    }
+    return "unknown";
+}
+
 void FbdevVideo::toggle_view_mode()
 {
-    switch (view_mode_) {
-    case ViewMode::Fullscreen: set_view_mode(ViewMode::Aspect4x3); break;
-    case ViewMode::Aspect4x3: set_view_mode(ViewMode::Aspect4x3SS); break;
-    case ViewMode::Aspect4x3SS: set_view_mode(ViewMode::Fullscreen); break;
-    }
+    const int next = (static_cast<int>(view_mode_) + 1) % kViewModeCount;
+    set_view_mode(static_cast<ViewMode>(next));
 }
 
 void FbdevVideo::set_view_mode(ViewMode mode)
 {
     view_mode_ = mode;
     clear_bars_next_frame_ = true;
-    const char *name = "fullscreen";
-    if (mode == ViewMode::Aspect4x3) name = "4:3";
-    if (mode == ViewMode::Aspect4x3SS) name = "4:3 SS (supersampled)";
-    std::cout << "video view mode: " << name << "\n";
+    std::cout << "video view mode: " << view_mode_name(mode) << std::endl;
 }
 
 bool FbdevVideo::read_int_file(const std::string &path, int &out) const

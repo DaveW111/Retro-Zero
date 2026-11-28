@@ -97,15 +97,18 @@ You can rebind the keys to external USB or Bluetooth controllers, making the con
 
 ## Display modes
 
-Choose the default in **Settings > Video: Default mode** (left/right or Enter cycles it):
+Choose the default in **Settings > Video: Default mode** (Right/Enter = next, Left = previous):
 
 | Mode | What it does |
 |---|---|
 | Fullscreen | Stretches the game to the whole 320x170 panel. |
 | 4:3 | Pillarboxed 4:3 picture (226x170), nearest-neighbor scaling. Fast, but when a game is larger than the box some rows/columns are skipped. |
 | 4:3 SS | Same 4:3 box, but **supersampled**: the core still renders at its native resolution and every screen pixel is the area-weighted average of all game pixels under it, so no pixel is dropped and small text stays readable. When a game is smaller than the box (e.g. Game Boy) it acts like sharp-bilinear: crisp pixels with only the seams blended. |
+| 3:2 | 3:2 picture (255x170), nearest-neighbor. Matches the Game Boy Advance's shape. |
+| 3:2 SS | 3:2 box, supersampled like 4:3 SS. |
+| Original | No scaling at all: one game pixel per screen pixel, centered. Smaller games get black borders (GBA 240x160 shows pixel-perfect with 40 px left/right and 5 px top/bottom); larger games are cropped equally on each side. |
 
-The mode is stored in `~/.cp0-libretro.cfg` as `default_view_mode=fullscreen`, `4:3`, or `4:3ss`, and can also be forced with `CP0_DEFAULT_VIEW_MODE`.
+The mode is stored in `~/.cp0-libretro.cfg` as `default_view_mode=` `fullscreen`, `4:3`, `4:3ss`, `3:2`, `3:2ss` or `original`, and can also be forced with `CP0_DEFAULT_VIEW_MODE`.
 
 ## Saves
 

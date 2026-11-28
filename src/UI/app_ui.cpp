@@ -231,7 +231,7 @@ void render_settings_rows()
     std::vector<std::string> rows;
     if (g_settings_page == SettingsPage::Main) {
         rows.push_back("General: Reset defaults");
-        rows.push_back(std::string("Video: Default mode = ") + (g_app_config.default_4x3 ? "4:3" : "Fullscreen"));
+        rows.push_back(std::string("Video: Default mode = ") + view_mode_label(g_app_config.default_view_mode));
         rows.push_back("Sound: Default volume = " + std::to_string(g_app_config.volume_percent) + "%");
         rows.push_back("Display: Brightness = " + std::to_string(g_app_config.brightness_percent) + "%");
         rows.push_back("Input: Remap buttons...");
@@ -1630,7 +1630,7 @@ void handle_key(unsigned raw_code)
         if (g_settings_page == SettingsPage::Main) {
             if (code == KEY_LEFT) {
                 if (g_settings_index == 1) {
-                    g_app_config.default_4x3 = !g_app_config.default_4x3;
+                    g_app_config.default_view_mode = cycle_view_mode(g_app_config.default_view_mode, -1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;
@@ -1654,7 +1654,7 @@ void handle_key(unsigned raw_code)
 
             if (code == KEY_RIGHT) {
                 if (g_settings_index == 1) {
-                    g_app_config.default_4x3 = !g_app_config.default_4x3;
+                    g_app_config.default_view_mode = cycle_view_mode(g_app_config.default_view_mode, +1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;
@@ -1680,7 +1680,7 @@ void handle_key(unsigned raw_code)
                     return;
                 }
                 if (g_settings_index == 1) {
-                    g_app_config.default_4x3 = !g_app_config.default_4x3;
+                    g_app_config.default_view_mode = cycle_view_mode(g_app_config.default_view_mode, +1);
                     persist_and_apply_app_config(g_app_config);
                     render_settings_rows();
                     return;

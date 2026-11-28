@@ -833,7 +833,8 @@ void EglFbdevVideo::present(unsigned width, unsigned height)
     // Fast fullscreen path for 320x240 hardware-rendered cores on 320x170 panel.
     // Important:
     // - In fullscreen mode, keep the old crop/stretch path for max performance.
-    // - In 4:3 mode, do NOT use this path, because it bypasses FbdevVideo::compute_destination().
+    // - In 4:3 and 4:3 SS modes, do NOT use this path, because it bypasses
+    //   FbdevVideo::compute_destination() and the supersampler.
     //   We must fall through to render_rgb565(), which applies the current view mode.
     if (!fbdev_->aspect_4x3_enabled() &&
         width == 320 &&

@@ -95,6 +95,18 @@ You can rebind the keys to external USB or Bluetooth controllers, making the con
 )](https://github.com/AndreiVladescu/Cardputer-Accessories)
 
 
+## Display modes
+
+Choose the default in **Settings > Video: Default mode** (left/right or Enter cycles it):
+
+| Mode | What it does |
+|---|---|
+| Fullscreen | Stretches the game to the whole 320x170 panel. |
+| 4:3 | Pillarboxed 4:3 picture (226x170), nearest-neighbor scaling. Fast, but when a game is larger than the box some rows/columns are skipped. |
+| 4:3 SS | Same 4:3 box, but **supersampled**: the core still renders at its native resolution and every screen pixel is the area-weighted average of all game pixels under it, so no pixel is dropped and small text stays readable. When a game is smaller than the box (e.g. Game Boy) it acts like sharp-bilinear: crisp pixels with only the seams blended. |
+
+The mode is stored in `~/.cp0-libretro.cfg` as `default_view_mode=fullscreen`, `4:3`, or `4:3ss`, and can also be forced with `CP0_DEFAULT_VIEW_MODE`.
+
 ## Saves
 
 Save files are stored under:

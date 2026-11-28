@@ -146,7 +146,7 @@ void FbdevVideo::compute_destination(unsigned &dst_x, unsigned &dst_y,
     dst_w = width_;
     dst_h = height_;
 
-    if (view_mode_ == ViewMode::Aspect4x3) {
+    if (aspect_4x3_enabled()) {
         dst_h = height_;
         dst_w = std::min(width_, (height_ * 4u) / 3u);
         dst_x = (width_ - dst_w) / 2u;
@@ -208,6 +208,19 @@ void FbdevVideo::render(const void *data, unsigned src_w, unsigned src_h, size_t
         return;
     }
 
+    if (view_mode_ == ViewMode::Aspect4x3SS) {
+        SupersampleScaler::SrcFormat format = SupersampleScaler::SrcFormat::RGB1555;
+        if (core_format_ == RETRO_PIXEL_FORMAT_RGB565) {
+            format = SupersampleScaler::SrcFormat::RGB565;
+        } else if (core_format_ == RETRO_PIXEL_FORMAT_XRGB8888) {
+            format = SupersampleScaler::SrcFormat::XRGB8888;
+        }
+        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + dst_y * line_length_) + dst_x;
+        supersampler_.scale(data, src_w, src_h, pitch, format, false,
+                            dst, dst_w, dst_h, line_length_);
+        return;
+    }
+
     update_scale_luts(src_w, src_h, dst_w, dst_h);
 
     for (unsigned y = 0; y < dst_h; ++y) {
@@ -258,6 +271,14 @@ void FbdevVideo::render_rgb565(const uint16_t *data, unsigned src_w, unsigned sr
             uint8_t *dst_row = fb_ + (y + dst_y) * line_length_ + dst_x * 2u;
             std::memcpy(dst_row, src_row, dst_w * 2u);
         }
+        return;
+    }
+
+    if (view_mode_ == ViewMode::Aspect4x3SS) {
+        uint16_t *dst = reinterpret_cast<uint16_t *>(fb_ + dst_y * line_length_) + dst_x;
+        supersampler_.scale(data, src_w, src_h, pitch_pixels * 2u,
+                            SupersampleScaler::SrcFormat::RGB565, bottom_up,
+                            dst, dst_w, dst_h, line_length_);
         return;
     }
 
@@ -335,12 +356,21 @@ void FbdevVideo::render_test_pattern(const char *label)
 
 void FbdevVideo::toggle_view_mode()
 {
-    view_mode_ = (view_mode_ == ViewMode::Fullscreen) ? ViewMode::Aspect4x3
-                                                      : ViewMode::Fullscreen;
+    switch (view_mode_) {
+    case ViewMode::Fullscreen: set_view_mode(ViewMode::Aspect4x3); break;
+    case ViewMode::Aspect4x3: set_view_mode(ViewMode::Aspect4x3SS); break;
+    case ViewMode::Aspect4x3SS: set_view_mode(ViewMode::Fullscreen); break;
+    }
+}
+
+void FbdevVideo::set_view_mode(ViewMode mode)
+{
+    view_mode_ = mode;
     clear_bars_next_frame_ = true;
-    std::cout << "video view mode: "
-              << (view_mode_ == ViewMode::Fullscreen ? "fullscreen" : "4:3")
-              << "\n";
+    const char *name = "fullscreen";
+    if (mode == ViewMode::Aspect4x3) name = "4:3";
+    if (mode == ViewMode::Aspect4x3SS) name = "4:3 SS (supersampled)";
+    std::cout << "video view mode: " << name << "\n";
 }
 
 bool FbdevVideo::read_int_file(const std::string &path, int &out) const

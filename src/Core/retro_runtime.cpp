@@ -22,6 +22,7 @@
 #if CP0_WITH_LVGL
 #include "../UI/app_ui.h"
 #endif
+#include "../UI/app_settings.h"
 
 namespace {
 
@@ -213,18 +214,16 @@ int run_retro_runtime(int argc, char **argv)
         }
 
         if (const char *default_view_mode = std::getenv("CP0_DEFAULT_VIEW_MODE")) {
-            std::string mode = default_view_mode;
-            for (char &c : mode) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-
-            const bool want_4x3 =
-                mode.find("4:3") != std::string::npos ||
-                mode == "43" ||
-                mode.find("aspect") != std::string::npos;
-
-            if (want_4x3 != frontend.video.aspect_4x3_enabled()) {
-                frontend.video.toggle_view_mode();
+            switch (parse_view_mode(default_view_mode)) {
+            case DefaultViewMode::Aspect4x3:
+                frontend.video.set_view_mode(FbdevVideo::ViewMode::Aspect4x3);
+                break;
+            case DefaultViewMode::Aspect4x3SS:
+                frontend.video.set_view_mode(FbdevVideo::ViewMode::Aspect4x3SS);
+                break;
+            case DefaultViewMode::Fullscreen:
+                frontend.video.set_view_mode(FbdevVideo::ViewMode::Fullscreen);
+                break;
             }
         }
 

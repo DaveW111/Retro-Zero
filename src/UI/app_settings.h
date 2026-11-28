@@ -18,9 +18,16 @@ struct BindAction {
 constexpr std::size_t kBindActionCount = 18;
 extern const std::array<BindAction, kBindActionCount> kBindActions;
 
+// Video view mode applied when a game starts.
+enum class DefaultViewMode {
+    Fullscreen,
+    Aspect4x3,
+    Aspect4x3SS, // 4:3, supersampled (area-averaged) instead of pixel-skipping
+};
+
 // Persistent launcher settings mirrored to env vars before starting a core.
 struct AppConfig {
-    bool default_4x3 = false;
+    DefaultViewMode default_view_mode = DefaultViewMode::Fullscreen;
     int volume_percent = 30;
     int brightness_percent = 70;
     std::array<int, kBindActionCount> binds {};
@@ -43,6 +50,18 @@ void apply_brightness_now_from_config(const AppConfig &config);
 
 // Saves settings and applies both environment variables and live brightness.
 void persist_and_apply_app_config(const AppConfig &config);
+
+// Value stored in the config file / CP0_DEFAULT_VIEW_MODE ("fullscreen", "4:3", "4:3ss").
+const char *view_mode_config_value(DefaultViewMode mode);
+
+// Parses a config/env value; unknown values fall back to Fullscreen.
+DefaultViewMode parse_view_mode(const std::string &value);
+
+// Label shown in the settings UI.
+const char *view_mode_label(DefaultViewMode mode);
+
+// Steps to the next (+1) or previous (-1) view mode, wrapping around.
+DefaultViewMode cycle_view_mode(DefaultViewMode mode, int direction);
 
 // Converts Linux key codes to compact labels shown in the settings UI.
 std::string key_name_for_code(int code);

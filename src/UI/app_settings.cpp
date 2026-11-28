@@ -1,6 +1,7 @@
 #include "app_settings.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <dirent.h>
@@ -59,12 +60,56 @@ bool write_int_file(const std::string &path, int value)
 // Fills the app config with built-in defaults.
 void reset_app_config_defaults(AppConfig &config)
 {
-    config.default_4x3 = false;
+    config.default_view_mode = DefaultViewMode::Fullscreen;
     config.volume_percent = 30;
     config.brightness_percent = 70;
     for (size_t i = 0; i < config.binds.size(); ++i) {
         config.binds[i] = kBindActions[i].default_key;
     }
+}
+
+const char *view_mode_config_value(DefaultViewMode mode)
+{
+    switch (mode) {
+    case DefaultViewMode::Aspect4x3: return "4:3";
+    case DefaultViewMode::Aspect4x3SS: return "4:3ss";
+    case DefaultViewMode::Fullscreen: break;
+    }
+    return "fullscreen";
+}
+
+DefaultViewMode parse_view_mode(const std::string &value)
+{
+    std::string v;
+    for (char c : value) {
+        if (c == ' ' || c == '_' || c == '-' || c == '\r') continue;
+        v.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (v == "4:3ss" || v == "4x3ss" || v == "43ss" || v == "supersample") {
+        return DefaultViewMode::Aspect4x3SS;
+    }
+    if (v == "4:3" || v == "4x3" || v == "43" || v.find("aspect") != std::string::npos) {
+        return DefaultViewMode::Aspect4x3;
+    }
+    return DefaultViewMode::Fullscreen;
+}
+
+const char *view_mode_label(DefaultViewMode mode)
+{
+    switch (mode) {
+    case DefaultViewMode::Aspect4x3: return "4:3";
+    case DefaultViewMode::Aspect4x3SS: return "4:3 SS";
+    case DefaultViewMode::Fullscreen: break;
+    }
+    return "Fullscreen";
+}
+
+DefaultViewMode cycle_view_mode(DefaultViewMode mode, int direction)
+{
+    constexpr int kCount = 3;
+    int i = static_cast<int>(mode) + (direction < 0 ? -1 : 1);
+    i = (i + kCount) % kCount;
+    return static_cast<DefaultViewMode>(i);
 }
 
 std::string key_name_for_code(int code)
@@ -122,7 +167,7 @@ std::string key_name_for_code(int code)
 // Exports launcher settings to CP0_* variables consumed by the runtime.
 void apply_app_config_env(const AppConfig &config)
 {
-    setenv("CP0_DEFAULT_VIEW_MODE", config.default_4x3 ? "4:3" : "fullscreen", 1);
+    setenv("CP0_DEFAULT_VIEW_MODE", view_mode_config_value(config.default_view_mode), 1);
 
     double gain = static_cast<double>(config.volume_percent) / 100.0;
     if (gain < 0.0) gain = 0.0;
@@ -204,7 +249,7 @@ void save_app_config_file(const AppConfig &config)
 {
     std::ofstream out(kAppConfigPath, std::ios::trunc);
     if (!out.is_open()) return;
-    out << "default_view_mode=" << (config.default_4x3 ? "4:3" : "fullscreen") << "\n";
+    out << "default_view_mode=" << view_mode_config_value(config.default_view_mode) << "\n";
     out << "audio_volume=" << config.volume_percent << "\n";
     out << "display_brightness=" << config.brightness_percent << "\n";
     for (size_t i = 0; i < config.binds.size(); ++i) {
@@ -229,7 +274,7 @@ void load_app_config_file(AppConfig &config)
         std::string value = line.substr(eq + 1);
 
         if (key == "default_view_mode") {
-            config.default_4x3 = (value == "4:3");
+            config.default_view_mode = parse_view_mode(value);
             continue;
         }
         if (key == "audio_volume") {

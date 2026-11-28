@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "libretro.h"
+#include "supersample_scaler.h"
 
 // Direct /dev/fb0 video backend for software frames and GLES2 readback frames.
 class FbdevVideo {
@@ -14,6 +15,9 @@ public:
     enum class ViewMode {
         Fullscreen,
         Aspect4x3,
+        // 4:3 box like Aspect4x3, but area-averaged (supersampled) instead of
+        // nearest-neighbor, so downscaled frames don't drop pixels.
+        Aspect4x3SS,
     };
 
     // Opens the framebuffer, maps it, and initializes scaling/backlight state.
@@ -41,10 +45,17 @@ public:
     // Adjusts LCD backlight by relative steps.
     void adjust_brightness_steps(int steps);
 
-    // Toggles fullscreen versus 4:3 aspect-correct scaling.
+    // Cycles Fullscreen -> 4:3 -> 4:3 SS -> Fullscreen.
     void toggle_view_mode();
 
-    bool aspect_4x3_enabled() const { return view_mode_ == ViewMode::Aspect4x3; }
+    void set_view_mode(ViewMode mode);
+    ViewMode view_mode() const { return view_mode_; }
+
+    // True for both 4:3 modes (plain and supersampled).
+    bool aspect_4x3_enabled() const
+    {
+        return view_mode_ == ViewMode::Aspect4x3 || view_mode_ == ViewMode::Aspect4x3SS;
+    }
     unsigned width() const { return width_; }
     unsigned height() const { return height_; }
 
@@ -77,6 +88,7 @@ private:
     unsigned lut_dst_h_ = 0;
     std::vector<unsigned> x_lut_;
     std::vector<unsigned> y_lut_;
+    SupersampleScaler supersampler_;
     std::string backlight_brightness_path_;
     int backlight_min_ = 1;
     int backlight_max_ = 0;
